@@ -28,7 +28,7 @@
           if (!this.el.body) return;
 
           const leftGrab = this.leftHand?.components['hand-tracking-grab-controls']?.grabbedEl;
-          const rightGrab = this.rightHand?.components['hand-tracking-grab-controls']?.grabbedEl;
+          const rightGrab = this.rightHand?.components['hand-tracking-grab-controls']?.grabbedEl; 
           const currentlyGrabbed = (leftGrab === this.el || rightGrab === this.el);
 
           // Transition: Just Grabbed
