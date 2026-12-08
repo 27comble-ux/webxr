@@ -19,8 +19,8 @@
           this.el.addEventListener('body-loaded', () => {
             const body = this.el.body;
             body.allowSleep = true;
-            body.sleepSpeedLimit = 0.15; // Freeze when moving slower than 0.15 m/s 
-            body.sleepTimeLimit = 0.5;   // Freeze after 0.5 seconds of low movement
+            body.sleepSpeedLimit = 0.35; // Freeze when moving slower than 0.15 m/s 
+            body.sleepTimeLimit = 0.2;   // Freeze after 0.5 seconds of low movement
           });
         },
 
