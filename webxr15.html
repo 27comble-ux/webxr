@@ -13,12 +13,8 @@
           this.leftHand = document.querySelector('#leftHand');
           this.rightHand = document.querySelector('#rightHand');
 
-          // Reusable math vectors to avoid garbage collection stutters
-          this.targetPos = new THREE.Vector3();
-          this.targetQuat = new THREE.Quaternion();
-          this.currentPos = new THREE.Vector3();
-          this.currentQuat = new THREE.Quaternion();
-          this.deltaQuat = new THREE.Quaternion();
+          this.prevPos = new THREE.Vector3();
+          this.currPos = new THREE.Vector3();
 
           this.el.addEventListener('body-loaded', () => {
             const body = this.el.body;
@@ -40,60 +36,55 @@
           if (currentlyGrabbed && !this.isGrabbed) {
             this.isGrabbed = true;
             this.el.body.wakeUp();
-            // Keep DYNAMIC so held blocks collide and interact with stacked blocks!
-            this.el.body.type = CANNON.Body.DYNAMIC;
-            this.el.body.linearDamping = 0.9;
-            this.el.body.angularDamping = 0.9;
+            // KINEMATIC prevents the physics engine from snapping object3D back while your hand moves it
+            this.el.body.type = CANNON.Body.KINEMATIC;
+            this.el.body.velocity.set(0, 0, 0);
+            this.el.body.angularVelocity.set(0, 0, 0);
+            this.prevPos.copy(this.el.object3D.position);
           }
 
-          // 2. Currently Holding: Drive physics body toward hand transform using velocity
+          // 2. Currently Holding
           if (currentlyGrabbed && this.isGrabbed) {
             this.el.body.wakeUp();
+            this.currPos.copy(this.el.object3D.position);
 
-            // hand-tracking-grab-controls updates object3D; read that as our target
-            this.targetPos.copy(this.el.object3D.position);
-            this.targetQuat.copy(this.el.object3D.quaternion);
+            // Sync Cannon body to hand position
+            this.el.body.position.copy(this.currPos);
+            this.el.body.previousPosition.copy(this.currPos);
+            this.el.body.quaternion.copy(this.el.object3D.quaternion);
 
-            this.currentPos.copy(this.el.body.position);
-            this.currentQuat.copy(this.el.body.quaternion);
-
-            // Calculate linear velocity needed to reach hand position smoothly
-            const stiffness = 25; // High enough to feel responsive, soft enough to push blocks
+            // Give the kinematic body velocity so it pushes dynamic blocks on contact
             this.el.body.velocity.set(
-              (this.targetPos.x - this.currentPos.x) * stiffness,
-              (this.targetPos.y - this.currentPos.y) * stiffness + 9.8 * dt, // Counteract gravity
-              (this.targetPos.z - this.currentPos.z) * stiffness
+              (this.currPos.x - this.prevPos.x) / dt,
+              (this.currPos.y - this.prevPos.y) / dt,
+              (this.currPos.z - this.prevPos.z) / dt
             );
 
-            // Calculate angular velocity needed to match hand rotation
-            this.deltaQuat.copy(this.targetQuat).multiply(this.currentQuat.clone().invert());
-            if (this.deltaQuat.w < 0) {
-              this.deltaQuat.set(-this.deltaQuat.x, -this.deltaQuat.y, -this.deltaQuat.z, -this.deltaQuat.w);
-            }
-            const angle = 2 * Math.acos(Math.min(1, Math.max(-1, this.deltaQuat.w)));
-            const sinHalfAngle = Math.sqrt(1 - this.deltaQuat.w * this.deltaQuat.w);
-
-            if (sinHalfAngle > 0.001) {
-              const rotStiffness = 20;
-              const factor = (angle / sinHalfAngle) * rotStiffness;
-              this.el.body.angularVelocity.set(
-                this.deltaQuat.x * factor,
-                this.deltaQuat.y * factor,
-                this.deltaQuat.z * factor
-              );
-            } else {
-              this.el.body.angularVelocity.set(0, 0, 0);
-            }
+            this.prevPos.copy(this.currPos);
           }
 
           // 3. Just Released
           if (!currentlyGrabbed && this.isGrabbed) {
             this.isGrabbed = false;
-            // Restore normal damping and dampen release velocity so it doesn't fly away
-            this.el.body.linearDamping = 0.4;
-            this.el.body.angularDamping = 0.5;
-            this.el.body.velocity.scale(0.2, this.el.body.velocity);
-            this.el.body.angularVelocity.scale(0.2, this.el.body.angularVelocity);
+
+            // Lock in final position & previousPosition so Cannon doesn't snap back
+            const pos = this.el.object3D.position;
+            const quat = this.el.object3D.quaternion;
+
+            this.el.body.position.set(pos.x, pos.y, pos.z);
+            this.el.body.previousPosition.set(pos.x, pos.y, pos.z);
+            this.el.body.interpolatedPosition.set(pos.x, pos.y, pos.z);
+            this.el.body.quaternion.set(quat.x, quat.y, quat.z, quat.w);
+            this.el.body.previousQuaternion.set(quat.x, quat.y, quat.z, quat.w);
+
+            // Switch back to DYNAMIC so gravity and collisions take over
+            this.el.body.type = CANNON.Body.DYNAMIC;
+            this.el.body.mass = 1;
+            this.el.body.updateMassProperties();
+
+            // Dampen release velocity slightly so blocks drop cleanly onto the stack
+            this.el.body.velocity.scale(0.25, this.el.body.velocity);
+            this.el.body.angularVelocity.set(0, 0, 0);
             this.el.body.wakeUp();
           }
         }
@@ -109,7 +100,7 @@
       <a-sky color="#14213d"></a-sky>
       <a-plane position="0 0 -2" rotation="-90 0 0" width="8" height="8" color="#2b2d42" static-body></a-plane>
 
-      <!-- Supply Table (Left: X from -0.75 to -0.15, Z from -0.75 to -0.25) -->
+      <!-- Supply Table (Left: X from -0.75 to -0.15, Z from -0.775 to -0.225) -->
       <a-box position="-0.45 0.72 -0.50" width="0.60" height="0.05" depth="0.55" color="#8d99ae" static-body></a-box>
 
       <!-- Target Build Pedestal (Right: X from +0.075 to +0.525) -->
@@ -129,8 +120,6 @@
       ></a-entity>
 
       <!-- 9 Jenga Blocks (0.05m W x 0.03m H x 0.15m D) Aligned in 3 Rows on Supply Table -->
-      <!-- Table top is at Y = 0.745; Block half-height is 0.015 -> Y = 0.762 -->
-
       <!-- Front Row (Z = -0.33) -->
       <a-box position="-0.60 0.762 -0.33" width="0.05" height="0.03" depth="0.15" color="#e09f3e" obb-collider grabbable hold-physics dynamic-body="mass: 1; linearDamping: 0.4; angularDamping: 0.5;"></a-box>
       <a-box position="-0.45 0.762 -0.33" width="0.05" height="0.03" depth="0.15" color="#d48c2a" obb-collider grabbable hold-physics dynamic-body="mass: 1; linearDamping: 0.4; angularDamping: 0.5;"></a-box>
@@ -145,7 +134,6 @@
       <a-box position="-0.60 0.762 -0.67" width="0.05" height="0.03" depth="0.15" color="#e09f3e" obb-collider grabbable hold-physics dynamic-body="mass: 1; linearDamping: 0.4; angularDamping: 0.5;"></a-box>
       <a-box position="-0.45 0.762 -0.67" width="0.05" height="0.03" depth="0.15" color="#d48c2a" obb-collider grabbable hold-physics dynamic-body="mass: 1; linearDamping: 0.4; angularDamping: 0.5;"></a-box>
       <a-box position="-0.30 0.762 -0.67" width="0.05" height="0.03" depth="0.15" color="#e09f3e" obb-collider grabbable hold-physics dynamic-body="mass: 1; linearDamping: 0.4; angularDamping: 0.5;"></a-box>
-
     </a-scene>
   </body>
 </html>
