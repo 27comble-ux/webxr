@@ -13,20 +13,16 @@
           this.leftHand = document.querySelector('#leftHand');
           this.rightHand = document.querySelector('#rightHand');
 
-          this.prevPos = new THREE.Vector3();
-          this.currPos = new THREE.Vector3();
-
           this.el.addEventListener('body-loaded', () => {
             const body = this.el.body;
             body.allowSleep = true;
             body.sleepSpeedLimit = 0.25;
-            body.sleepTimeLimit = 0.3;
+            body.sleepTimeLimit = 0.25;
           });
         },
 
-        tick: function (time, timeDelta) {
+        tick: function () {
           if (!this.el.body) return;
-          const dt = Math.min(timeDelta / 1000, 0.05) || 0.016;
 
           const leftGrab = this.leftHand?.components['hand-tracking-grab-controls']?.grabbedEl;
           const rightGrab = this.rightHand?.components['hand-tracking-grab-controls']?.grabbedEl;
@@ -36,38 +32,33 @@
           if (currentlyGrabbed && !this.isGrabbed) {
             this.isGrabbed = true;
             this.el.body.wakeUp();
-            // KINEMATIC prevents the physics engine from snapping object3D back while your hand moves it
             this.el.body.type = CANNON.Body.KINEMATIC;
             this.el.body.velocity.set(0, 0, 0);
             this.el.body.angularVelocity.set(0, 0, 0);
-            this.prevPos.copy(this.el.object3D.position);
           }
 
           // 2. Currently Holding
           if (currentlyGrabbed && this.isGrabbed) {
             this.el.body.wakeUp();
-            this.currPos.copy(this.el.object3D.position);
 
-            // Sync Cannon body to hand position
-            this.el.body.position.copy(this.currPos);
-            this.el.body.previousPosition.copy(this.currPos);
-            this.el.body.quaternion.copy(this.el.object3D.quaternion);
+            // Sync position & rotation directly without magnifying hand-tracking jitter into velocity
+            const pos = this.el.object3D.position;
+            const quat = this.el.object3D.quaternion;
 
-            // Give the kinematic body velocity so it pushes dynamic blocks on contact
-            this.el.body.velocity.set(
-              (this.currPos.x - this.prevPos.x) / dt,
-              (this.currPos.y - this.prevPos.y) / dt,
-              (this.currPos.z - this.prevPos.z) / dt
-            );
+            this.el.body.position.set(pos.x, pos.y, pos.z);
+            this.el.body.previousPosition.set(pos.x, pos.y, pos.z);
+            this.el.body.quaternion.set(quat.x, quat.y, quat.z, quat.w);
+            this.el.body.previousQuaternion.set(quat.x, quat.y, quat.z, quat.w);
 
-            this.prevPos.copy(this.currPos);
+            // Keep velocity zeroed so micro-tremors don't launch neighboring blocks
+            this.el.body.velocity.set(0, 0, 0);
+            this.el.body.angularVelocity.set(0, 0, 0);
           }
 
           // 3. Just Released
           if (!currentlyGrabbed && this.isGrabbed) {
             this.isGrabbed = false;
 
-            // Lock in final position & previousPosition so Cannon doesn't snap back
             const pos = this.el.object3D.position;
             const quat = this.el.object3D.quaternion;
 
@@ -77,13 +68,10 @@
             this.el.body.quaternion.set(quat.x, quat.y, quat.z, quat.w);
             this.el.body.previousQuaternion.set(quat.x, quat.y, quat.z, quat.w);
 
-            // Switch back to DYNAMIC so gravity and collisions take over
             this.el.body.type = CANNON.Body.DYNAMIC;
             this.el.body.mass = 1;
             this.el.body.updateMassProperties();
-
-            // Dampen release velocity slightly so blocks drop cleanly onto the stack
-            this.el.body.velocity.scale(0.25, this.el.body.velocity);
+            this.el.body.velocity.set(0, 0, 0);
             this.el.body.angularVelocity.set(0, 0, 0);
             this.el.body.wakeUp();
           }
@@ -94,18 +82,18 @@
   <body>
     <a-scene
       webxr="optionalFeatures: hand-tracking;"
-      physics="gravity: -9.8; friction: 0.85; restitution: 0.0; iterations: 25; allowSleep: true; debug: false;"
+      physics="gravity: -9.8; friction: 0.95; restitution: 0.0; iterations: 30; allowSleep: true; contactEquationStiffness: 1e6; contactEquationRelaxation: 4; debug: false;"
     >
       <!-- Environment -->
       <a-sky color="#14213d"></a-sky>
       <a-plane position="0 0 -2" rotation="-90 0 0" width="8" height="8" color="#2b2d42" static-body></a-plane>
 
-      <!-- Supply Table (Left: X from -0.75 to -0.15, Z from -0.775 to -0.225) -->
-      <a-box position="-0.45 0.72 -0.50" width="0.60" height="0.05" depth="0.55" color="#8d99ae" static-body></a-box>
+      <!-- Supply Table (Left: wider to hold 1.4x blocks cleanly) -->
+      <a-box position="-0.50 0.72 -0.50" width="0.72" height="0.05" depth="0.78" color="#8d99ae" static-body></a-box>
 
-      <!-- Target Build Pedestal (Right: X from +0.075 to +0.525) -->
-      <a-box position="0.30 0.72 -0.50" width="0.45" height="0.05" depth="0.45" color="#fca311" static-body></a-box>
-      <a-text value="BUILD 3-LAYER TOWER HERE" position="0.30 0.82 -0.70" align="center" width="1.1" color="#fca311"></a-text>
+      <!-- Target Build Pedestal (Right) -->
+      <a-box position="0.30 0.72 -0.50" width="0.50" height="0.05" depth="0.50" color="#fca311" static-body></a-box>
+      <a-text value="BUILD 3-LAYER TOWER HERE" position="0.30 0.82 -0.72" align="center" width="1.2" color="#fca311"></a-text>
 
       <!-- Left & Right Hands -->
       <a-entity
@@ -119,21 +107,23 @@
         hand-tracking-grab-controls="hand: right;"
       ></a-entity>
 
-      <!-- 9 Jenga Blocks (0.05m W x 0.03m H x 0.15m D) Aligned in 3 Rows on Supply Table -->
-      <!-- Front Row (Z = -0.33) -->
-      <a-box position="-0.60 0.762 -0.33" width="0.05" height="0.03" depth="0.15" color="#e09f3e" obb-collider grabbable hold-physics dynamic-body="mass: 1; linearDamping: 0.4; angularDamping: 0.5;"></a-box>
-      <a-box position="-0.45 0.762 -0.33" width="0.05" height="0.03" depth="0.15" color="#d48c2a" obb-collider grabbable hold-physics dynamic-body="mass: 1; linearDamping: 0.4; angularDamping: 0.5;"></a-box>
-      <a-box position="-0.30 0.762 -0.33" width="0.05" height="0.03" depth="0.15" color="#e09f3e" obb-collider grabbable hold-physics dynamic-body="mass: 1; linearDamping: 0.4; angularDamping: 0.5;"></a-box>
+      <!-- 9 Jenga Blocks at 1.4x Scale (0.07m W x 0.042m H x 0.21m D) -->
+      <!-- Table top is Y = 0.745; Block half-height is 0.021 -> Y = 0.768 -->
+
+      <!-- Front Row (Z = -0.26) -->
+      <a-box position="-0.70 0.768 -0.26" width="0.07" height="0.042" depth="0.21" color="#e09f3e" obb-collider grabbable hold-physics dynamic-body="mass: 1; linearDamping: 0.5; angularDamping: 0.7;"></a-box>
+      <a-box position="-0.50 0.768 -0.26" width="0.07" height="0.042" depth="0.21" color="#d48c2a" obb-collider grabbable hold-physics dynamic-body="mass: 1; linearDamping: 0.5; angularDamping: 0.7;"></a-box>
+      <a-box position="-0.30 0.768 -0.26" width="0.07" height="0.042" depth="0.21" color="#e09f3e" obb-collider grabbable hold-physics dynamic-body="mass: 1; linearDamping: 0.5; angularDamping: 0.7;"></a-box>
 
       <!-- Middle Row (Z = -0.50) -->
-      <a-box position="-0.60 0.762 -0.50" width="0.05" height="0.03" depth="0.15" color="#d48c2a" obb-collider grabbable hold-physics dynamic-body="mass: 1; linearDamping: 0.4; angularDamping: 0.5;"></a-box>
-      <a-box position="-0.45 0.762 -0.50" width="0.05" height="0.03" depth="0.15" color="#e09f3e" obb-collider grabbable hold-physics dynamic-body="mass: 1; linearDamping: 0.4; angularDamping: 0.5;"></a-box>
-      <a-box position="-0.30 0.762 -0.50" width="0.05" height="0.03" depth="0.15" color="#d48c2a" obb-collider grabbable hold-physics dynamic-body="mass: 1; linearDamping: 0.4; angularDamping: 0.5;"></a-box>
+      <a-box position="-0.70 0.768 -0.50" width="0.07" height="0.042" depth="0.21" color="#d48c2a" obb-collider grabbable hold-physics dynamic-body="mass: 1; linearDamping: 0.5; angularDamping: 0.7;"></a-box>
+      <a-box position="-0.50 0.768 -0.50" width="0.07" height="0.042" depth="0.21" color="#e09f3e" obb-collider grabbable hold-physics dynamic-body="mass: 1; linearDamping: 0.5; angularDamping: 0.7;"></a-box>
+      <a-box position="-0.30 0.768 -0.50" width="0.07" height="0.042" depth="0.21" color="#d48c2a" obb-collider grabbable hold-physics dynamic-body="mass: 1; linearDamping: 0.5; angularDamping: 0.7;"></a-box>
 
-      <!-- Back Row (Z = -0.67) -->
-      <a-box position="-0.60 0.762 -0.67" width="0.05" height="0.03" depth="0.15" color="#e09f3e" obb-collider grabbable hold-physics dynamic-body="mass: 1; linearDamping: 0.4; angularDamping: 0.5;"></a-box>
-      <a-box position="-0.45 0.762 -0.67" width="0.05" height="0.03" depth="0.15" color="#d48c2a" obb-collider grabbable hold-physics dynamic-body="mass: 1; linearDamping: 0.4; angularDamping: 0.5;"></a-box>
-      <a-box position="-0.30 0.762 -0.67" width="0.05" height="0.03" depth="0.15" color="#e09f3e" obb-collider grabbable hold-physics dynamic-body="mass: 1; linearDamping: 0.4; angularDamping: 0.5;"></a-box>
+      <!-- Back Row (Z = -0.74) -->
+      <a-box position="-0.70 0.768 -0.74" width="0.07" height="0.042" depth="0.21" color="#e09f3e" obb-collider grabbable hold-physics dynamic-body="mass: 1; linearDamping: 0.5; angularDamping: 0.7;"></a-box>
+      <a-box position="-0.50 0.768 -0.74" width="0.07" height="0.042" depth="0.21" color="#d48c2a" obb-collider grabbable hold-physics dynamic-body="mass: 1; linearDamping: 0.5; angularDamping: 0.7;"></a-box>
+      <a-box position="-0.30 0.768 -0.74" width="0.07" height="0.042" depth="0.21" color="#e09f3e" obb-collider grabbable hold-physics dynamic-body="mass: 1; linearDamping: 0.5; angularDamping: 0.7;"></a-box>
     </a-scene>
   </body>
 </html>
