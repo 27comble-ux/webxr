@@ -64,14 +64,14 @@
     <!-- High friction, zero bounce, 20 solver iterations, and sleeping enabled prevent sliding and jitter -->
     <a-scene
       webxr="optionalFeatures: hand-tracking;"
-      physics="gravity: -9.8; friction: 0.8; restitution: 0.0; iterations: 20; allowSleep: true; debug: false;"
+      physics="gravity: -9.8; friction: 0.99; restitution: 0.0; iterations: 20; allowSleep: true; debug: false;"
     >
       <!-- Environment & Lighting -->
       <a-sky color="#14213d"></a-sky>
       <a-plane position="0 0 -2" rotation="-90 0 0" width="8" height="8" color="#2b2d42" static-body></a-plane>
 
       <!-- Supply Table (Left/Center-Left: spans X from -0.625 to -0.075, Z from -0.775 to -0.225) -->
-      <a-box position="-0.35 0.72 -0.5" width="0.55" height="0.05" depth="0.55" color="#8d99ae" static-body></a-box>
+      <a-box position="-0.35 0.72 -0.5" width="1.55" height="0.05" depth="1.55" color="#8d99ae" static-body></a-box>
 
       <!-- Target Build Pedestal (Right/Center-Right) -->
       <a-box position="0.30 0.72 -0.5" width="0.45" height="0.05" depth="0.45" color="#fca311" static-body></a-box>
