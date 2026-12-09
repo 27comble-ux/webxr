@@ -7,6 +7,21 @@
     <script src="https://cdn.jsdelivr.net/gh/c-frame/aframe-physics-system@v4.2.2/dist/aframe-physics-system.min.js"></script>
 
     <script>
+      // Override Cannon.js defaultContactMaterial directly so blocks have zero bounce and soft, stable contacts
+      AFRAME.registerComponent('physics-tuning', {
+        init: function () {
+          this.el.addEventListener('physics-started', () => {
+            const world = this.el.systems.physics.driver.world;
+            world.defaultContactMaterial.friction = 1.0;
+            world.defaultContactMaterial.restitution = 0.0;
+            world.defaultContactMaterial.contactEquationStiffness = 5e4;
+            world.defaultContactMaterial.contactEquationRelaxation = 6;
+            world.defaultContactMaterial.frictionEquationStiffness = 1e5;
+            world.defaultContactMaterial.frictionEquationRelaxation = 4;
+          });
+        }
+      });
+
       AFRAME.registerComponent('hold-physics', {
         init: function () {
           this.isGrabbed = false;
@@ -16,8 +31,9 @@
           this.el.addEventListener('body-loaded', () => {
             const body = this.el.body;
             body.allowSleep = true;
-            body.sleepSpeedLimit = 0.25;
-            body.sleepTimeLimit = 0.25;
+            // Freeze blocks quickly once placed so stacked layers stop micro-bouncing
+            body.sleepSpeedLimit = 0.45;
+            body.sleepTimeLimit = 0.15;
           });
         },
 
@@ -41,7 +57,6 @@
           if (currentlyGrabbed && this.isGrabbed) {
             this.el.body.wakeUp();
 
-            // Sync position & rotation directly without magnifying hand-tracking jitter into velocity
             const pos = this.el.object3D.position;
             const quat = this.el.object3D.quaternion;
 
@@ -50,7 +65,6 @@
             this.el.body.quaternion.set(quat.x, quat.y, quat.z, quat.w);
             this.el.body.previousQuaternion.set(quat.x, quat.y, quat.z, quat.w);
 
-            // Keep velocity zeroed so micro-tremors don't launch neighboring blocks
             this.el.body.velocity.set(0, 0, 0);
             this.el.body.angularVelocity.set(0, 0, 0);
           }
@@ -82,13 +96,14 @@
   <body>
     <a-scene
       webxr="optionalFeatures: hand-tracking;"
-      physics="gravity: -9.8; friction: 0.95; restitution: 0.0; iterations: 30; allowSleep: true; contactEquationStiffness: 1e6; contactEquationRelaxation: 4; debug: false;"
+      physics="gravity: -9.8; iterations: 30; allowSleep: true; debug: false;"
+      physics-tuning
     >
       <!-- Environment -->
       <a-sky color="#14213d"></a-sky>
       <a-plane position="0 0 -2" rotation="-90 0 0" width="8" height="8" color="#2b2d42" static-body></a-plane>
 
-      <!-- Supply Table (Left: wider to hold 1.4x blocks cleanly) -->
+      <!-- Supply Table (Left) -->
       <a-box position="-0.50 0.72 -0.50" width="0.72" height="0.05" depth="0.78" color="#8d99ae" static-body></a-box>
 
       <!-- Target Build Pedestal (Right) -->
@@ -108,22 +123,20 @@
       ></a-entity>
 
       <!-- 9 Jenga Blocks at 1.4x Scale (0.07m W x 0.042m H x 0.21m D) -->
-      <!-- Table top is Y = 0.745; Block half-height is 0.021 -> Y = 0.768 -->
-
       <!-- Front Row (Z = -0.26) -->
-      <a-box position="-0.70 0.768 -0.26" width="0.07" height="0.042" depth="0.21" color="#e09f3e" obb-collider grabbable hold-physics dynamic-body="mass: 1; linearDamping: 0.5; angularDamping: 0.7;"></a-box>
-      <a-box position="-0.50 0.768 -0.26" width="0.07" height="0.042" depth="0.21" color="#d48c2a" obb-collider grabbable hold-physics dynamic-body="mass: 1; linearDamping: 0.5; angularDamping: 0.7;"></a-box>
-      <a-box position="-0.30 0.768 -0.26" width="0.07" height="0.042" depth="0.21" color="#e09f3e" obb-collider grabbable hold-physics dynamic-body="mass: 1; linearDamping: 0.5; angularDamping: 0.7;"></a-box>
+      <a-box position="-0.70 0.768 -0.26" width="0.07" height="0.042" depth="0.21" color="#e09f3e" obb-collider grabbable hold-physics dynamic-body="mass: 1; linearDamping: 0.75; angularDamping: 0.85;"></a-box>
+      <a-box position="-0.50 0.768 -0.26" width="0.07" height="0.042" depth="0.21" color="#d48c2a" obb-collider grabbable hold-physics dynamic-body="mass: 1; linearDamping: 0.75; angularDamping: 0.85;"></a-box>
+      <a-box position="-0.30 0.768 -0.26" width="0.07" height="0.042" depth="0.21" color="#e09f3e" obb-collider grabbable hold-physics dynamic-body="mass: 1; linearDamping: 0.75; angularDamping: 0.85;"></a-box>
 
       <!-- Middle Row (Z = -0.50) -->
-      <a-box position="-0.70 0.768 -0.50" width="0.07" height="0.042" depth="0.21" color="#d48c2a" obb-collider grabbable hold-physics dynamic-body="mass: 1; linearDamping: 0.5; angularDamping: 0.7;"></a-box>
-      <a-box position="-0.50 0.768 -0.50" width="0.07" height="0.042" depth="0.21" color="#e09f3e" obb-collider grabbable hold-physics dynamic-body="mass: 1; linearDamping: 0.5; angularDamping: 0.7;"></a-box>
-      <a-box position="-0.30 0.768 -0.50" width="0.07" height="0.042" depth="0.21" color="#d48c2a" obb-collider grabbable hold-physics dynamic-body="mass: 1; linearDamping: 0.5; angularDamping: 0.7;"></a-box>
+      <a-box position="-0.70 0.768 -0.50" width="0.07" height="0.042" depth="0.21" color="#d48c2a" obb-collider grabbable hold-physics dynamic-body="mass: 1; linearDamping: 0.75; angularDamping: 0.85;"></a-box>
+      <a-box position="-0.50 0.768 -0.50" width="0.07" height="0.042" depth="0.21" color="#e09f3e" obb-collider grabbable hold-physics dynamic-body="mass: 1; linearDamping: 0.75; angularDamping: 0.85;"></a-box>
+      <a-box position="-0.30 0.768 -0.50" width="0.07" height="0.042" depth="0.21" color="#d48c2a" obb-collider grabbable hold-physics dynamic-body="mass: 1; linearDamping: 0.75; angularDamping: 0.85;"></a-box>
 
       <!-- Back Row (Z = -0.74) -->
-      <a-box position="-0.70 0.768 -0.74" width="0.07" height="0.042" depth="0.21" color="#e09f3e" obb-collider grabbable hold-physics dynamic-body="mass: 1; linearDamping: 0.5; angularDamping: 0.7;"></a-box>
-      <a-box position="-0.50 0.768 -0.74" width="0.07" height="0.042" depth="0.21" color="#d48c2a" obb-collider grabbable hold-physics dynamic-body="mass: 1; linearDamping: 0.5; angularDamping: 0.7;"></a-box>
-      <a-box position="-0.30 0.768 -0.74" width="0.07" height="0.042" depth="0.21" color="#e09f3e" obb-collider grabbable hold-physics dynamic-body="mass: 1; linearDamping: 0.5; angularDamping: 0.7;"></a-box>
+      <a-box position="-0.70 0.768 -0.74" width="0.07" height="0.042" depth="0.21" color="#e09f3e" obb-collider grabbable hold-physics dynamic-body="mass: 1; linearDamping: 0.75; angularDamping: 0.85;"></a-box>
+      <a-box position="-0.50 0.768 -0.74" width="0.07" height="0.042" depth="0.21" color="#d48c2a" obb-collider grabbable hold-physics dynamic-body="mass: 1; linearDamping: 0.75; angularDamping: 0.85;"></a-box>
+      <a-box position="-0.30 0.768 -0.74" width="0.07" height="0.042" depth="0.21" color="#e09f3e" obb-collider grabbable hold-physics dynamic-body="mass: 1; linearDamping: 0.75; angularDamping: 0.85;"></a-box>
     </a-scene>
   </body>
 </html>
